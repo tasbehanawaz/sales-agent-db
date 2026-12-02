@@ -8,7 +8,13 @@ test('periods: explicit dates, month counts and the comparison windows', async (
   assert.equal(f.months, 6);
   assert.deepEqual(comparison(f, 'year'), { from: '2025-01-01', to: '2025-06-30' });
   assert.deepEqual(comparison(f, 'prior'), { from: '2025-07-01', to: '2025-12-31' });
-  assert.match((await readFilters({ from: '2026/01/01', to: '2026-06-30' })).error, /from must be YYYY-MM-DD/);
+  assert.match((await readFilters({ from: '2026/01/01', to: '2026-06-30' })).error, /from must be a real date/);
+  assert.match((await readFilters({ from: '2026-13-45', to: '2026-06-30' })).error, /from must be a real date/);
+  const leap = await readFilters({ from: '2024-02-29', to: '2024-03-31' });
+  assert.deepEqual(comparison(leap, 'year'), { from: '2023-02-28', to: '2023-03-31' }, 'a year back from 29 Feb is 28 Feb');
+  const late = await readFilters({ from: '2026-03-31', to: '2026-04-30' });
+  assert.equal(comparison(late, 'prior').from, '2026-01-31');
+  assert.equal(comparison({ ...late, from: '2026-05-31', months: 1 }, 'prior').from, '2026-04-30', '31st into a 30-day month');
   assert.match((await readFilters({ from: '2026-07-01', to: '2026-06-30' })).error, /on or before/);
 
   const w = where(f, INVOICE);
