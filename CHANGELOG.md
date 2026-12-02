@@ -4,7 +4,9 @@
 
 ### Added
 - `POST /mcp/pharma`: a separate MCP endpoint serving only the pharma tools (and a `run_many` limited to them), for a
-  pharma agent with its own Vertx tool. `/mcp` no longer lists pharma tools, so its catalog is the same as before pharma.
+  pharma agent with its own Vertx tool. `pharma_table` and `pharma_tables` move there from `/mcp`, which now lists no
+  pharma tools: its catalog is the sales, manufacturing and Apex tools it had before pharma. They were never deployed
+  on `/mcp`, so no live caller changes.
 - Pharma prepared analyses (`/api/pharma/scorecard`, `achievement`, `growth`, `call-activity`, `stock-expiry`,
   `stock-cover`, `workforce`), the `pharma_chart` MCP tool, and pharma PPTX, PDF and CSV reports with full-table CSV
   export (`/api/pharma/reports/generate`, `/api/pharma/reports/generate-query`). Report sections are built from the
