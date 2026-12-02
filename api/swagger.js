@@ -1442,7 +1442,7 @@ spec.paths['/api/pharma/reports/generate'] = {
     tags: ['Pharma - Reports'],
     summary: 'Generate a pharma report (PPTX, PDF or CSV), or export a full pharma table to CSV',
     description: 'Report types: executive-summary, sales-performance, field-force, supply-chain, workforce, full-report. ' +
-      'report_type=table-export with table=<key> streams every matching row of one table to CSV and accepts that table\'s filters.',
+      'report_type=table-export with table=<key> streams every row of one table to CSV (over REST it also takes that table\'s column filters).',
     parameters: [
       { in: 'query', name: 'report_type', required: true, schema: { type: 'string', enum: [...Object.keys(pharmaReportTypes), 'table-export'] } },
       { in: 'query', name: 'table', schema: { type: 'string', enum: Object.keys(pharmaTables) }, description: 'Table key for table-export' },

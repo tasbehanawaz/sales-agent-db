@@ -381,14 +381,14 @@ function reportTitleFromQuery(text, topics) {
 
 /** The largest problem in each area, for the executive Top Issues page. */
 async function topIssues(f) {
-  const [team, miro, brand, rep, expiry, cover] = await Promise.all([
-    run('achievement', f, { by: 'team', sort: 'worst', limit: 1 }),
-    run('achievement', f, { by: 'miro', sort: 'worst', limit: 1 }),
-    run('growth', f, { by: 'brand', sort: 'worst', limit: 1 }),
-    run('callActivity', f, { by: 'rep', sort: 'worst', limit: 1 }),
-    run('stockExpiry', f, { days: 90, limit: 1 }),
-    run('stockCover', f, { by: 'distributor', sort: 'highest', limit: 100 }),
-  ]);
+  const [team, miro, brand, rep, expiry, cover] = await inBatches([
+    ['achievement', { by: 'team', sort: 'worst', limit: 1 }],
+    ['achievement', { by: 'miro', sort: 'worst', limit: 1 }],
+    ['growth', { by: 'brand', sort: 'worst', limit: 1 }],
+    ['callActivity', { by: 'rep', sort: 'worst', limit: 1 }],
+    ['stockExpiry', { days: 90, limit: 1 }],
+    ['stockCover', { by: 'distributor', sort: 'highest', limit: 100 }],
+  ], PARALLEL_SECTIONS, ([name, q]) => run(name, f, q));
   const over = cover.data.filter((r) => r.status === 'overstock');
   return [
     team.data[0] && { title: `Lowest team achievement: ${team.data[0].team}`, impact: `${pct(team.data[0].achievement_pct)} of target, ${money(team.data[0].gap)} gap` },

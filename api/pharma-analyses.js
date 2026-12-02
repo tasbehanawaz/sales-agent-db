@@ -27,21 +27,30 @@ const day = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : d);
 // ---------- period and filters ----------
 
 const monthOf = (d) => d.slice(0, 7);
+const realDate = (d) => {
+  const parsed = d && new Date(`${d}T00:00:00Z`);
+  return Boolean(parsed) && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === d;
+};
 const ym = (d) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7)) - 1;
-const fromYm = (n, day) => `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}-${day}`;
+// A date in month n (year * 12 + month index); the day is clamped to the month's length.
+const fromYm = (n, day) => {
+  const last = new Date(Date.UTC(Math.floor(n / 12), (n % 12) + 1, 0)).getUTCDate();
+  return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}-${String(Math.min(Number(day), last)).padStart(2, '0')}`;
+};
 const monthEndOf = (ymValue) => {
   const d = new Date(Date.UTC(Math.floor(ymValue / 12), (ymValue % 12) + 1, 0));
   return d.toISOString().slice(0, 10);
 };
 
-let latestMonth = null;
-/** The latest month with field force data, read once. */
+const LATEST_TTL_MS = 10 * 60 * 1000;
+let latest = { month: null, at: 0 };
+/** The latest month with field force data, re-read every 10 minutes so a reload moves the default period. */
 async function latestDataMonth() {
-  if (!latestMonth) {
+  if (!latest.month || Date.now() - latest.at > LATEST_TTL_MS) {
     const [row] = await query(`SELECT MAX(${FF_MONTH}) AS m FROM ${t('FieldForceSales')}`);
-    latestMonth = row && row.m;
+    latest = { month: (row && row.m) || new Date().toISOString().slice(0, 7), at: Date.now() };
   }
-  return latestMonth;
+  return latest.month;
 }
 
 /**
@@ -50,7 +59,7 @@ async function latestDataMonth() {
  */
 async function readFilters(q) {
   for (const key of ['from', 'to']) {
-    if (strParam(q[key]) && !dateParam(q[key])) return { error: `${key} must be YYYY-MM-DD` };
+    if (strParam(q[key]) && !realDate(dateParam(q[key]))) return { error: `${key} must be a real date, YYYY-MM-DD` };
   }
   let to = dateParam(q.to);
   let from = dateParam(q.from);
@@ -166,7 +175,9 @@ const ACHIEVEMENT_LEVELS = {
   dsm: [['DSMName', 'dsm'], ['DSMTCode', 'territory']], miro: [['MIROName', 'miro'], ['MIROTCode', 'territory']],
   brand: [['BrandName', 'brand']], product: [['ProductName', 'product']], customer_type: [['CustomerType', 'customer_type']],
 };
-const ORDER = { worst: 'achievement_pct ASC', best: 'achievement_pct DESC', sales: 'sales DESC', gap: 'gap ASC' };
+// Groups without a ratio (no target, no planned calls) sort last in every ranking.
+const nullsLast = (col, dir) => `CASE WHEN ${col} IS NULL THEN 1 ELSE 0 END, ${col} ${dir}`;
+const ORDER = { worst: nullsLast('achievement_pct', 'ASC'), best: nullsLast('achievement_pct', 'DESC'), sales: 'sales DESC', gap: 'gap ASC' };
 
 /** Achievement vs target at one level, worst first unless sort says otherwise. */
 async function achievement(f, q) {
@@ -191,8 +202,8 @@ const SALES_LEVELS = {
   customer_type: [['CustomerType', 'customer_type']], pharmacy: [['ChemistName', 'pharmacy'], ['CustomerCode', 'code']],
   miro: [['MIROName', 'miro'], ['MIROTCode', 'territory']],
 };
-// New products (no sales in the comparison window) have no growth and sort last.
-const GROWTH_ORDER = { worst: 'CASE WHEN growth_pct IS NULL THEN 1 ELSE 0 END, growth_pct ASC', best: 'CASE WHEN growth_pct IS NULL THEN 1 ELSE 0 END, growth_pct DESC', sales: 'net_sales DESC' };
+// New items (no sales in the comparison window) have no growth and sort last.
+const GROWTH_ORDER = { worst: nullsLast('growth_pct', 'ASC'), best: nullsLast('growth_pct', 'DESC'), sales: 'net_sales DESC' };
 
 /** Net sales this period against the same period last year (or the period just before). */
 async function growth(f, q) {
@@ -207,7 +218,7 @@ async function growth(f, q) {
   const w = where({ ...f, from: c.from }, INVOICE);
   const rows = await query(`SELECT TOP (@limit) * FROM (
       SELECT ${groupSql(lv.cols)},
-        ROUND(SUM(CASE WHEN ${INVOICE_DATE} >= @curFrom THEN SaleValue - ReturnValue END), 2) net_sales,
+        ROUND(COALESCE(SUM(CASE WHEN ${INVOICE_DATE} >= @curFrom THEN SaleValue - ReturnValue END), 0), 2) net_sales,
         ROUND(SUM(CASE WHEN ${INVOICE_DATE} <= @prevTo THEN SaleValue - ReturnValue END), 2) previous_net_sales
       FROM ${t('InvoiceWiseData')} ${w.sql} AND (${INVOICE_DATE} >= @curFrom OR ${INVOICE_DATE} <= @prevTo)
       GROUP BY ${groupBy(lv.cols)}) x
@@ -223,12 +234,12 @@ const CALL_LEVELS = {
 };
 // The doctor list grouped the same way, for coverage and visit compliance. rep matches MIROs by territory.
 const DOCTOR_LEVELS = { team: 'Team', zone: 'Zone', region: 'Region', rep: '[T# Code]', grade: 'Grade', specialty: 'Specialty' };
-const CALL_ORDER = { worst: 'completion_pct ASC', best: 'completion_pct DESC', calls: 'calls_happened DESC' };
+const CALL_ORDER = { worst: nullsLast('completion_pct', 'ASC'), best: nullsLast('completion_pct', 'DESC'), calls: 'calls_happened DESC' };
 
 /**
  * Call activity at one level: planned calls completed, doctor and chemist calls, average duration,
  * and against the doctor list: doctors seen (coverage) and doctor calls against each doctor's monthly
- * visit frequency over the months the territory was active (visit compliance).
+ * visit frequency over the period, or for a rep the months they made calls (visit compliance).
  */
 async function callActivity(f, q) {
   const lv = level(CALL_LEVELS, q.by, 'team');
@@ -264,7 +275,7 @@ async function callActivity(f, q) {
       if (!doc || (lv.name === 'rep' && r.designation !== 'MIRO')) continue;
       r.doctors_listed = doc.doctors;
       r.coverage_pct = ratio(r.doctors_seen, doc.doctors);
-      r.visit_compliance_pct = ratio(r.doctor_calls, doc.monthly_visits * r.months_active);
+      r.visit_compliance_pct = ratio(r.doctor_calls, doc.monthly_visits * (lv.name === 'rep' ? r.months_active : f.months));
     }
   }
   for (const r of rows) delete r.months_active;
@@ -326,7 +337,8 @@ async function stockCover(f, q) {
     return { ...rest, avg_monthly_sales: money(m), cover_months: cover, status: cover == null ? 'no sales' : cover > 2 ? 'overstock' : cover < 0.5 ? 'short' : 'normal' };
   });
   const [field, dir] = COVER_ORDER[sort].split(' ');
-  rows.sort((a, b) => ((a[field] ?? -1) - (b[field] ?? -1)) * (dir === 'DESC' ? -1 : 1));
+  // Items with no sales have no cover and sort last either way.
+  rows.sort((a, b) => (a[field] == null) - (b[field] == null) || (a[field] - b[field]) * (dir === 'DESC' ? -1 : 1));
   return { as_of: stock[0] ? day(stock[0].closing_date) : null, by: lv.name, data: rows.slice(0, limit) };
 }
 
