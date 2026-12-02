@@ -26,7 +26,20 @@ test('every table fills exactly the columns of the client schema', () => {
   }
 });
 
+test('no column is left empty', () => {
+  for (const [name, list] of Object.entries(rows)) {
+    for (const row of list) {
+      const empty = Object.keys(row).filter((k) => row[k] == null || row[k] === '');
+      assert.deepEqual(empty, [], `${name} row has empty ${empty.join(', ')}`);
+    }
+  }
+});
+
 test('codes join across tables', () => {
+  for (const key of ['towns', 'bricks', 'positions', 'pharmacies', 'products', 'doctors', 'people']) {
+    const codes = t.master[key].map((x) => x.code || x.id);
+    assert.equal(new Set(codes).size, codes.length, `${key} codes are unique`);
+  }
   const employees = new Set(rows.HRMS.map((h) => String(h.emp_id)));
   for (const r of rows.InvoiceWiseData) {
     for (const role of ['DBU', 'GM', 'BUM', 'PMM', 'RBM', 'FTM', 'SM', 'DSM', 'MIRO']) assert.ok(employees.has(r[`${role}EmpCode`]), `${role} ${r[`${role}EmpCode`]}`);
@@ -36,9 +49,9 @@ test('codes join across tables', () => {
   for (const f of rows.FieldForceSales) for (const role of ['SM', 'DSM', 'MIRO']) assert.ok(employees.has(f[`${role}EmpCode`]));
 
   const doctors = new Set(rows.HCPDatabase.map((h) => h['Doctor ID']));
-  assert.ok(rows.CallData.every((c) => c['Meeting Type'] === 'Chemist Call' || doctors.has(c['Doctor ID'])));
+  assert.ok(rows.CallData.every((c) => doctors.has(c['Doctor ID'])));
   const pharmacies = new Set(rows.InvoiceWiseData.map((r) => r.CustomerCode));
-  assert.ok(rows.CallData.every((c) => c['Meeting Type'] === 'Doctor Call' || pharmacies.has(c['Chemist Code'])));
+  assert.ok(rows.CallData.every((c) => pharmacies.has(c['Chemist Code'])));
   const products = new Set(rows.InvoiceWiseData.map((r) => r.ProductReferenceId));
   assert.ok(rows.FinishedGoods.every((f) => products.has(f.concatenated_segments)));
   assert.ok(rows.SecondaryStock.every((s) => products.has(s.ERPID)));
