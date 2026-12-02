@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const { reportsDir } = require('./reports/writeReport');
-const { TOOLS, RUN_MANY, requestPath, mcpHandler } = require('./mcp');
+const { TOOLS, RUN_MANY, PHARMA_TOOLS, requestPath, mcpHandler } = require('./mcp');
 
 test('every tool has a unique, client-safe name', () => {
   assert.ok(TOOLS.size > 50);
@@ -161,6 +161,35 @@ test('run_many returns every result even when some calls cannot reach the API', 
     const { results } = JSON.parse(res.result.content[0].text);
     assert.deepEqual(results.map((r) => r.tool), calls.map((c) => c.tool), 'order kept across parallel groups');
     assert.ok(results.every((r) => r.isError && /ECONNREFUSED/.test(r.result)));
+  } finally {
+    server.close();
+  }
+});
+
+test('/mcp/pharma serves only the pharma tools, and /mcp none of them', async () => {
+  const app = express();
+  app.use(express.json());
+  app.post('/mcp', mcpHandler({ port: 0, apiKey: 'unused' }));
+  app.post('/mcp/pharma', mcpHandler({ port: 0, apiKey: 'unused', catalog: 'pharma' }));
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const rpc = async (path, method, params) => {
+    const res = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    return (await res.json()).result;
+  };
+  try {
+    const pharma = (await rpc('/mcp/pharma', 'tools/list')).tools.map((t) => t.name);
+    assert.deepEqual(pharma, [...PHARMA_TOOLS.keys(), 'run_many']);
+    assert.ok(pharma.includes('pharma_scorecard') && pharma.includes('pharma_chart') && pharma.includes('pharma_table'));
+    const main = (await rpc('/mcp', 'tools/list')).tools.map((t) => t.name);
+    assert.ok(!main.some((n) => n.startsWith('pharma_')), 'no pharma tool on /mcp');
+
+    const apexOnPharma = await rpc('/mcp/pharma', 'tools/call', { name: 'apex_table', arguments: { table: 'dim-customer' } });
+    assert.match(apexOnPharma.content[0].text, /Unknown tool: apex_table/);
+    const pharmaOnMain = await rpc('/mcp', 'tools/call', { name: 'pharma_scorecard', arguments: {} });
+    assert.match(pharmaOnMain.content[0].text, /Unknown tool: pharma_scorecard/);
+    const batch = await rpc('/mcp/pharma', 'tools/call', { name: 'run_many', arguments: { calls: [{ tool: 'apex_table' }] } });
+    assert.match(batch.content[0].text, /Invalid arguments for run_many/, 'run_many on /mcp/pharma only takes pharma tools');
   } finally {
     server.close();
   }

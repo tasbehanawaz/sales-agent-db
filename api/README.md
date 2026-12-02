@@ -71,6 +71,8 @@ Send the API key as `x-api-key`.
 - Without `group_by` or `metrics`, `apex_table` returns rows with `customer_name`, `vendor_name` and `offering_name`
   next to their ids, so answers can name them. `select` narrows the columns, names included
   (`select=customer_name,net_revenue`). The same names work as filters, for example `customer_name=Indus Power Limited`.
+- Pharma has its own MCP endpoint, `POST /mcp/pharma` (same API key and protocol), which lists only the pharma tools
+  below and a `run_many` over them. `/mcp` keeps the sales, manufacturing and Apex tools and has no pharma tools.
 - The pharma tables (`pharma_agent_demo`, the client's schema) are one tool, `pharma_table`, with the same `table`,
   filter, `from`/`to`, `group_by`, `metrics`, `sort`, `select` and `limit` arguments. `pharma_tables` lists them.
   Columns go by their database names without spaces or symbols: `T# Code` is `TCode`, `Accompnied By DSM` is
@@ -78,6 +80,16 @@ Send the API key as `x-api-key`.
   Rows are capped at 500. The database name can be changed with `DB_NAME_PHARMA`.
   For example, achievement by team for a half year:
   `{"table":"field-force-sales","group_by":"Team","metrics":"sum:DerivedSaleValues,sum:TargetValues","from":"2026-01-01","to":"2026-06-30"}`.
+- Pharma also has prepared analyses, each its own tool: `pharma_scorecard` (headline KPIs), `pharma_achievement`
+  (achievement vs target by team, region, DSM, MIRO, brand or product), `pharma_growth` (net sales vs last year or the
+  prior period), `pharma_call_activity` (call completion, doctor coverage and visit compliance), `pharma_stock_expiry`,
+  `pharma_stock_cover` (distributor months of cover) and `pharma_workforce`. They take `from`/`to` (default the latest
+  12 months of data) and `team`, `zone`, `region`, and return at most 100 rows.
+- `pharma_chart` draws any pharma table's totals, with `apex_chart`'s chart types and arguments.
+- `pharma_reports_generate` and `pharma_reports_generate_query` build PPTX, PDF or CSV reports from those analyses
+  (executive-summary, sales-performance, field-force, supply-chain, workforce, full-report), and `report_type=table-export`
+  streams a whole pharma table to CSV. In Vertx, PPTX and PDF go through the Presentation Generator instead, fed with the
+  analyses' figures, as for Apex.
 - Every amount is in Pakistani rupees (PKR); Apex columns ending `_pkr_m` are PKR millions. The MCP server tells
   clients so in its `instructions`. Data is localised by `init/localize_pkr.js` (see the header of that script).
 - `apex_chart` draws those totals as an image: `bar`, `horizontal_bar`, `stacked_bar`, `line`, `area`, `combo`, `pie`, `donut`, `heatmap`, `scatter`, `bubble`, `radar`, `histogram` or `waterfall`. It takes `apex_table`'s arguments plus `chart_type` and `title`;

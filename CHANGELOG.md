@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Added
+- `POST /mcp/pharma`: a separate MCP endpoint serving only the pharma tools (and a `run_many` limited to them), for a
+  pharma agent with its own Vertx tool. `pharma_table` and `pharma_tables` move there from `/mcp`, which now lists no
+  pharma tools: its catalog is the sales, manufacturing and Apex tools it had before pharma. They were never deployed
+  on `/mcp`, so no live caller changes.
+- Pharma prepared analyses (`/api/pharma/scorecard`, `achievement`, `growth`, `call-activity`, `stock-expiry`,
+  `stock-cover`, `workforce`), the `pharma_chart` MCP tool, and pharma PPTX, PDF and CSV reports with full-table CSV
+  export (`/api/pharma/reports/generate`, `/api/pharma/reports/generate-query`). Report sections are built from the
+  analyses, so a report and the tools show the same figures. Apex CSV exports now share one streaming helper
+  (`api/reports/exportCsv.js`); their output is unchanged.
 - MCP `pharma_table` tool and `/api/pharma/tables/<table>` endpoints for the seven `pharma_agent_demo` tables, with
   the same filters, `from`/`to`, totals (`group_by`, `metrics`, `sort`), `select` and capped `limit` as `apex_table`.
   `pharma_tables` lists each table's columns. Apex and pharma now share one table engine (`api/table-routes.js`);
