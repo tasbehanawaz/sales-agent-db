@@ -71,6 +71,13 @@ Send the API key as `x-api-key`.
 - Without `group_by` or `metrics`, `apex_table` returns rows with `customer_name`, `vendor_name` and `offering_name`
   next to their ids, so answers can name them. `select` narrows the columns, names included
   (`select=customer_name,net_revenue`). The same names work as filters, for example `customer_name=Indus Power Limited`.
+- The pharma tables (`pharma_agent_demo`, the client's schema) are one tool, `pharma_table`, with the same `table`,
+  filter, `from`/`to`, `group_by`, `metrics`, `sort`, `select` and `limit` arguments. `pharma_tables` lists them.
+  Columns go by their database names without spaces or symbols: `T# Code` is `TCode`, `Accompnied By DSM` is
+  `AccompniedByDSM`. `from`/`to` work on `InvoiceDate` (stored as `DD-MON-YY` text) and `Month` (`YYYY-MM` text) too.
+  Rows are capped at 500. The database name can be changed with `DB_NAME_PHARMA`.
+  For example, achievement by team for a half year:
+  `{"table":"field-force-sales","group_by":"Team","metrics":"sum:DerivedSaleValues,sum:TargetValues","from":"2026-01-01","to":"2026-06-30"}`.
 - Every amount is in Pakistani rupees (PKR); Apex columns ending `_pkr_m` are PKR millions. The MCP server tells
   clients so in its `instructions`. Data is localised by `init/localize_pkr.js` (see the header of that script).
 - `apex_chart` draws those totals as an image: `bar`, `horizontal_bar`, `stacked_bar`, `line`, `area`, `combo`, `pie`, `donut`, `heatmap`, `scatter`, `bubble`, `radar`, `histogram` or `waterfall`. It takes `apex_table`'s arguments plus `chart_type` and `title`;

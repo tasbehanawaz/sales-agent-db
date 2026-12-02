@@ -68,6 +68,7 @@ const spec = {
     { name: 'Manufacturing - KPIs', description: 'OEE, downtime analysis, quality trends' },
     { name: 'Manufacturing - Reports', description: 'PPTX/PDF report generation and downloads' },
     { name: 'Apex Group', description: 'Apex Group scorecards, predictions, and one list endpoint per database table' },
+    { name: 'Pharma', description: 'Pharma invoices, field force achievement, doctors, calls, employees and stock: one list endpoint per table' },
     { name: 'MCP', description: 'The endpoints above as Model Context Protocol tools' },
   ],
   components: {
@@ -1202,65 +1203,98 @@ const spec = {
 
 const { TABLES: apexTableCatalog } = require('./apex-table-catalog');
 const { related: apexRelated } = require('./apex-table-routes');
+const { TABLES: pharmaTableCatalog } = require('./pharma-table-catalog');
 
-const apexAggregateParams = [
-  { in: 'query', name: 'group_by', schema: { type: 'string' }, description: 'Comma-separated columns to total by, e.g. business_unit,month. Also region, entity, department (from dim_organisation), customer_name, vendor_name, offering_name (on tables with that id) and month, quarter, year (from the date column).' },
-  { in: 'query', name: 'metrics', schema: { type: 'string' }, description: 'Comma-separated totals: count, distinct:<column>, sum|avg|min|max:<numeric column>, e.g. sum:revenue,avg:late_flag. Defaults to count when group_by is set.' },
-  { in: 'query', name: 'sort', schema: { type: 'string' }, description: 'Group or metric name to sort by; prefix with - for descending, e.g. -sum_revenue.' },
-  { in: 'query', name: 'select', schema: { type: 'string' }, description: 'Comma-separated columns to return when there is no group_by or metrics, including the joined names, e.g. customer_name,net_revenue. Omit for every column.' },
-];
-
-spec.paths['/api/apex/tables'] = {
-  get: {
-    tags: ['Apex Group'],
-    summary: 'List every Apex table endpoint',
-    description: 'Returns the path, row count, date column, filters, group_by columns and numeric measures for each table.',
-    responses: {
-      200: { description: 'Table index', content: { 'application/json': { schema: successEnvelope({ type: 'array', items: { type: 'object', additionalProperties: true } }) } } },
-      401: { $ref: '#/components/responses/Unauthorized' },
-      500: { $ref: '#/components/responses/ServerError' },
-    },
-  },
-};
-
-// "Rows carry customer_name." for tables joined to a name, so readers quote names, not ids.
-function names(table) {
-  const joined = apexRelated(table).filter((r) => r.from !== 'dim_organisation').map((r) => r.name);
-  return joined.length ? ` Rows carry ${joined.join(' and ')}.` : '';
+// group_by, metrics, sort and select, described with the domain's own column names.
+function aggregateParams({ groupBy, metrics, sort, select }) {
+  return [
+    { in: 'query', name: 'group_by', schema: { type: 'string' }, description: groupBy },
+    { in: 'query', name: 'metrics', schema: { type: 'string' }, description: `Comma-separated totals: count, distinct:<column>, sum|avg|min|max:<numeric column>, e.g. ${metrics}. Defaults to count when group_by is set.` },
+    { in: 'query', name: 'sort', schema: { type: 'string' }, description: `Group or metric name to sort by; prefix with - for descending, e.g. ${sort}.` },
+    { in: 'query', name: 'select', schema: { type: 'string' }, description: select },
+  ];
 }
 
-for (const [key, table] of Object.entries(apexTableCatalog)) {
-  const parameters = [
-    { in: 'query', name: 'limit', schema: { type: 'integer', default: table.defaultLimit, maximum: table.maxLimit } },
-  ];
-  if (table.dateColumn) parameters.push(...dateRangeParams);
-  for (const filter of table.filters) {
-    const schema = { type: filter.kind === 'int' || filter.kind === 'flag' ? 'integer' : 'string' };
-    if (filter.kind === 'flag') schema.enum = [0, 1];
-    if (filter.kind === 'date' || filter.kind === 'date-from' || filter.kind === 'date-to') schema.format = 'date';
-    parameters.push({ in: 'query', name: filter.param, schema });
-  }
-  for (const r of apexRelated(table)) {
-    parameters.push({ in: 'query', name: r.name, schema: { type: 'string' }, description: 'From ' + r.from });
-  }
-  parameters.push(...apexAggregateParams);
-  spec.paths['/api/apex/tables/' + key] = {
+/** The list endpoint and one endpoint per table of a table catalog. */
+function tablePaths({ prefix, tag, label, catalog, related = () => [], names = () => '', aggregate }) {
+  spec.paths[prefix] = {
     get: {
-      tags: ['Apex Group'],
-      summary: table.table,
-      description: table.rows + ' rows in ' + table.table + '.' + (table.dateColumn ? ' from and to filter ' + table.dateColumn + '.' : '') +
-        ' With group_by or metrics, returns totals computed over every matching row instead of rows.' +
-        names(table),
-      parameters,
+      tags: [tag],
+      summary: `List every ${label} table endpoint`,
+      description: 'Returns the path, row count, date column, filters, group_by columns and numeric measures for each table.',
       responses: {
-        200: { description: 'Table rows', content: { 'application/json': { schema: successEnvelope({ type: 'array', items: { type: 'object', additionalProperties: true } }) } } },
-        400: { $ref: '#/components/responses/BadRequest' },
+        200: { description: 'Table index', content: { 'application/json': { schema: successEnvelope({ type: 'array', items: { type: 'object', additionalProperties: true } }) } } },
         401: { $ref: '#/components/responses/Unauthorized' },
         500: { $ref: '#/components/responses/ServerError' },
       },
     },
   };
+
+  for (const [key, table] of Object.entries(catalog)) {
+    const parameters = [
+      { in: 'query', name: 'limit', schema: { type: 'integer', default: table.defaultLimit, maximum: table.maxLimit } },
+    ];
+    if (table.dateColumn) parameters.push(...dateRangeParams);
+    for (const filter of table.filters) {
+      const schema = { type: filter.kind === 'int' || filter.kind === 'flag' ? 'integer' : 'string' };
+      if (filter.kind === 'flag') schema.enum = [0, 1];
+      if (filter.kind === 'date' || filter.kind === 'date-from' || filter.kind === 'date-to') schema.format = 'date';
+      parameters.push({ in: 'query', name: filter.param, schema });
+    }
+    for (const r of related(table)) {
+      parameters.push({ in: 'query', name: r.name, schema: { type: 'string' }, description: 'From ' + r.from });
+    }
+    parameters.push(...aggregate);
+    spec.paths[`${prefix}/${key}`] = {
+      get: {
+        tags: [tag],
+        summary: table.table,
+        description: table.rows + ' rows in ' + table.table + '.' + (table.dateColumn ? ' from and to filter ' + table.dateColumn + '.' : '') +
+          ' With group_by or metrics, returns totals computed over every matching row instead of rows.' +
+          names(table),
+        parameters,
+        responses: {
+          200: { description: 'Table rows', content: { 'application/json': { schema: successEnvelope({ type: 'array', items: { type: 'object', additionalProperties: true } }) } } },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          500: { $ref: '#/components/responses/ServerError' },
+        },
+      },
+    };
+  }
 }
+
+tablePaths({
+  prefix: '/api/apex/tables',
+  tag: 'Apex Group',
+  label: 'Apex',
+  catalog: apexTableCatalog,
+  related: apexRelated,
+  // "Rows carry customer_name." for tables joined to a name, so readers quote names, not ids.
+  names: (table) => {
+    const joined = apexRelated(table).filter((r) => r.from !== 'dim_organisation').map((r) => r.name);
+    return joined.length ? ` Rows carry ${joined.join(' and ')}.` : '';
+  },
+  aggregate: aggregateParams({
+    groupBy: 'Comma-separated columns to total by, e.g. business_unit,month. Also region, entity, department (from dim_organisation), customer_name, vendor_name, offering_name (on tables with that id) and month, quarter, year (from the date column).',
+    metrics: 'sum:revenue,avg:late_flag',
+    sort: '-sum_revenue',
+    select: 'Comma-separated columns to return when there is no group_by or metrics, including the joined names, e.g. customer_name,net_revenue. Omit for every column.',
+  }),
+});
+
+tablePaths({
+  prefix: '/api/pharma/tables',
+  tag: 'Pharma',
+  label: 'pharma',
+  catalog: pharmaTableCatalog,
+  aggregate: aggregateParams({
+    groupBy: 'Comma-separated columns to total by, e.g. Team,month. Also month, quarter, year (from the date column).',
+    metrics: 'sum:DerivedSaleValues,sum:TargetValues',
+    sort: '-sum_DerivedSaleValues',
+    select: 'Comma-separated columns to return when there is no group_by or metrics, e.g. ProductName,SaleValue. Omit for every column.',
+  }),
+});
 
 const { REPORT_TYPES: apexReportTypes } = require('./apex-report-routes');
 
@@ -1327,7 +1361,7 @@ spec.paths['/mcp'] = {
     tags: ['MCP'],
     summary: 'MCP server (Streamable HTTP, stateless, JSON responses)',
     description:
-      'JSON-RPC 2.0. Every `GET /api` endpoint is a tool named by its operationId, plus `apex_table` for the Apex tables and `run_many` to run up to 10 tools in parallel in one call. ' +
+      'JSON-RPC 2.0. Every `GET /api` endpoint is a tool named by its operationId, plus `apex_table` and `pharma_table` for the Apex and pharma tables, and `run_many` to run up to 10 tools in parallel in one call. ' +
       'A tool result carries the endpoint\'s JSON in `result.content[0].text`. ' +
       'Any Accept header works; responses are always JSON. Only POST is served; GET and DELETE return 405.',
     requestBody: {
@@ -1368,7 +1402,7 @@ spec.paths['/mcp'] = {
 
 // operationId doubles as the MCP tool name (see mcp.js), so it carries the domain:
 // '/api/mfg/oee-dashboard' -> 'mfg_oee_dashboard', '/api/doctors/{id}' -> 'sales_doctors_by_id'.
-const DOMAINS = ['mfg', 'apex', 'sales'];
+const DOMAINS = ['mfg', 'apex', 'pharma', 'sales'];
 for (const [route, ops] of Object.entries(spec.paths)) {
   const segments = route
     .replace(/^\/(api\/)?/, '')
