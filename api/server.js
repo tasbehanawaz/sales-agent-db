@@ -14,6 +14,8 @@ const mfgRoutes = require('./mfg-routes');
 const apexRoutes = require('./apex-routes');
 const apexTableRoutes = require('./apex-table-routes');
 const pharmaTableRoutes = require('./pharma-table-routes');
+const pharmaAnalyses = require('./pharma-analyses');
+const pharmaReportRoutes = require('./pharma-report-routes');
 const apexReportRoutes = require('./apex-report-routes');
 const mfgReportRoutes = require('./mfg-report-routes');
 const salesReportRoutes = require('./sales-report-routes');
@@ -632,10 +634,21 @@ for (const tableKey of Object.keys(apexTableRoutes.TABLES)) {
 
 // ============= PHARMA ENDPOINTS =============
 
+app.get('/api/pharma/scorecard', pharmaAnalyses.route('scorecard'));
+app.get('/api/pharma/achievement', pharmaAnalyses.route('achievement'));
+app.get('/api/pharma/growth', pharmaAnalyses.route('growth'));
+app.get('/api/pharma/call-activity', pharmaAnalyses.route('callActivity'));
+app.get('/api/pharma/stock-expiry', pharmaAnalyses.route('stockExpiry'));
+app.get('/api/pharma/stock-cover', pharmaAnalyses.route('stockCover'));
+app.get('/api/pharma/workforce', pharmaAnalyses.route('workforce'));
 app.get('/api/pharma/tables', pharmaTableRoutes.listTables);
 for (const tableKey of Object.keys(pharmaTableRoutes.TABLES)) {
   app.get('/api/pharma/tables/' + tableKey, pharmaTableRoutes.handler(tableKey));
 }
+
+app.get('/api/pharma/reports/generate', pharmaReportRoutes.generateReport);
+app.post('/api/pharma/reports/generate-query', pharmaReportRoutes.generateReportQuery);
+app.get('/api/pharma/reports/generate-query', pharmaReportRoutes.generateReportQuery);
 
 app.get('/api/apex/reports/generate', apexReportRoutes.generateReport);
 app.post('/api/apex/reports/generate-query', apexReportRoutes.generateReportQuery);
@@ -680,7 +693,7 @@ app.get('/reports/download/:filename', (req, res) => {
     const filename = req.params.filename;
 
     // Security: validate filename format to prevent directory traversal
-    if (!/^(mfg|apex)-[a-z0-9-]+_\d+\.(pptx|pdf|csv)$/.test(filename)) {
+    if (!/^(mfg|apex|pharma)-[a-z0-9-]+_\d+\.(pptx|pdf|csv)$/.test(filename)) {
       return res.status(400).json({ success: false, error: 'Invalid filename format' });
     }
 

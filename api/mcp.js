@@ -66,9 +66,16 @@ const APEX_CHART_GUIDE = [
   'Example: {"table":"serving-executive-scorecard-monthly","chart_type":"line","title":"Revenue by quarter and region","group_by":"quarter,region","metrics":"sum:revenue","from":"2025-10-01","to":"2026-09-30"}.',
   'Reply: markdown holds the image to show, data holds the real figures behind it (bins for a histogram, rows plus Total for a waterfall), notes holds caveats to pass on.',
 ].join(' ');
+const PHARMA_CHART_GUIDE = [
+  'Draw a chart of any pharma table, for any measure, breakdown, date range and filter. Use it whenever the user asks for a chart, graph, trend or visual of pharma data.',
+  'Table, group_by, metrics, filters, from, to, sort and limit work exactly as in pharma_table. The first group_by column is the x axis; a second is one line or set of bars per value.',
+  'Chart types and how many group_by and metrics each takes are as in apex_chart: bar, horizontal_bar, stacked_bar, line, area, combo, pie, donut, heatmap, scatter, bubble, radar, histogram, waterfall. pie, donut, stacked_bar, histogram and waterfall need every group, so they refuse limit.',
+  'Example: {"table":"field-force-sales","chart_type":"combo","title":"Sales and target by month, 2026","group_by":"month","metrics":"sum:DerivedSaleValues,sum:TargetValues","from":"2026-01-01","to":"2026-11-30"}.',
+  'Reply: markdown holds the image to show, data holds the real figures behind it, notes holds caveats to pass on.',
+].join(' ');
 // Sent to every MCP client when it connects.
 const INSTRUCTIONS = [
-  'All amounts in the sales, manufacturing and Apex data are Pakistani rupees (PKR); write them as PKR, never $ or USD.',
+  'All amounts in the sales, manufacturing, Apex and pharma data are Pakistani rupees (PKR); write them as PKR, never $ or USD.',
   'Refer to customers, vendors, offerings, doctors, pharmacies, sales reps, plants and lines by name. Rows carry the name next to the id: quote the name, not the id.',
 ].join(' ');
 const LOOPBACK_TIMEOUT_MS = 120000;
@@ -129,21 +136,21 @@ function buildTools() {
   }, runTable);
   tableTool('apex_table', 'Read an Apex table', APEX_TABLE_PREFIX, APEX_TABLES, APEX_TABLE_GUIDE, { groupBy: 'business_unit,month', sort: '-sum_revenue' });
   tableTool('pharma_table', 'Read a pharma table', PHARMA_TABLE_PREFIX, PHARMA_TABLES, PHARMA_TABLE_GUIDE, { groupBy: 'Team,month', sort: '-sum_SaleValue' });
-  add('apex_chart', `${APEX_TABLE_PREFIX}{table}`, {
-    name: 'apex_chart',
-    title: 'Draw a chart of an Apex table',
-    description: APEX_CHART_GUIDE,
+  const chartTool = (name, title, prefix, tables, description, sortExample) => add(name, `${prefix}{table}`, {
+    name,
+    title,
+    description,
     inputSchema: {
       type: 'object',
       properties: {
-        table: { type: 'string', enum: Object.keys(APEX_TABLES) },
+        table: { type: 'string', enum: Object.keys(tables) },
         chart_type: { type: 'string', enum: CHART_TYPES },
         title: { type: 'string', minLength: 1, description: 'Chart title, naming the measure, breakdown and period' },
         group_by: { type: 'string', description: 'Comma-separated columns. Usually the x axis first, then the optional series or heatmap y axis; see the description for scatter, bubble, radar and histogram' },
         metrics: { type: 'string', description: 'Comma-separated totals: count, distinct:<column>, sum|avg|min|max:<numeric column>' },
         from: { type: 'string', format: 'date', description: 'Start date (YYYY-MM-DD), for tables with a date column' },
         to: { type: 'string', format: 'date', description: 'End date (YYYY-MM-DD), for tables with a date column' },
-        sort: { type: 'string', description: 'Group or metric name to sort by, - prefix for descending, e.g. -sum_revenue' },
+        sort: { type: 'string', description: `Group or metric name to sort by, - prefix for descending, e.g. ${sortExample}` },
         limit: { type: 'integer', minimum: 1, description: 'Keep only the first groups by sort, for a top N chart' },
       },
       required: ['table', 'chart_type', 'title', 'group_by', 'metrics'],
@@ -151,6 +158,8 @@ function buildTools() {
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, runChart);
+  chartTool('apex_chart', 'Draw a chart of an Apex table', APEX_TABLE_PREFIX, APEX_TABLES, APEX_CHART_GUIDE, '-sum_revenue');
+  chartTool('pharma_chart', 'Draw a chart of a pharma table', PHARMA_TABLE_PREFIX, PHARMA_TABLES, PHARMA_CHART_GUIDE, '-sum_SaleValue');
   return tools;
 }
 
