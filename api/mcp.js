@@ -48,7 +48,7 @@ const PHARMA_TABLE_GUIDE = [
   'Read or total any pharma table (sales, field force, doctors, calls, employees, stock). Without group_by or metrics it returns rows (capped by limit).',
   'With group_by and/or metrics it returns totals over every matching row: use that for any sum, average, ranking, achievement or comparison instead of adding rows yourself.',
   'Columns use the table\'s own names without spaces or symbols (T# Code is TCode, Accompnied By DSM is AccompniedByDSM). Filter on any text column by exact value; from/to (YYYY-MM-DD) filter the table\'s date; group_by also takes month, quarter, year.',
-  'Metrics: count, distinct:<column>, sum|avg|min|max:<numeric column>. All amounts are PKR. If the reply has truncated: true, narrow the filters or sort by what matters.',
+  'All amounts are PKR. If the reply has truncated: true, narrow the filters or sort by what matters.',
   'Where to look: invoice-level sales, returns, discounts by rep, product, distributor, pharmacy: invoice-wise-data. Achievement vs target by MIRO, product, month: field-force-sales (achievement = DerivedSaleValues / TargetValues).',
   'Doctors and their territory: hcp-database. Doctor and chemist visits, missed calls, focus brands: call-data. Employees: hrms. Warehouse stock and expiry by lot: finished-goods. Distributor closing stock: secondary-stock.',
   'Example: {"table":"field-force-sales","group_by":"Team","metrics":"sum:DerivedSaleValues,sum:TargetValues","from":"2026-01-01","to":"2026-06-30"}.',
@@ -106,7 +106,7 @@ function buildTools() {
       annotations: { readOnlyHint: !route.includes('/reports/'), openWorldHint: false },
     });
   }
-  const tableTool = (name, title, prefix, tables, description) => add(name, `${prefix}{table}`, {
+  const tableTool = (name, title, prefix, tables, description, example) => add(name, `${prefix}{table}`, {
     name,
     title,
     description,
@@ -117,9 +117,9 @@ function buildTools() {
         limit: { type: 'integer', minimum: 1 },
         from: { type: 'string', format: 'date', description: 'Start date (YYYY-MM-DD), for tables with a date column' },
         to: { type: 'string', format: 'date', description: 'End date (YYYY-MM-DD), for tables with a date column' },
-        group_by: { type: 'string', description: 'Comma-separated columns to total by, e.g. business_unit,month' },
+        group_by: { type: 'string', description: `Comma-separated columns to total by, e.g. ${example.groupBy}` },
         metrics: { type: 'string', description: 'Comma-separated totals: count, distinct:<column>, sum|avg|min|max:<numeric column>' },
-        sort: { type: 'string', description: 'Group or metric name to sort by, - prefix for descending, e.g. -sum_revenue' },
+        sort: { type: 'string', description: `Group or metric name to sort by, - prefix for descending, e.g. ${example.sort}` },
         select: { type: 'string', description: 'Comma-separated columns to return. Non-aggregate reads only (ignored when group_by or metrics is set). Omit to return every column. Use when only a few named columns are needed.' },
       },
       required: ['table'],
@@ -127,8 +127,8 @@ function buildTools() {
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, runTable);
-  tableTool('apex_table', 'Read an Apex table', APEX_TABLE_PREFIX, APEX_TABLES, APEX_TABLE_GUIDE);
-  tableTool('pharma_table', 'Read a pharma table', PHARMA_TABLE_PREFIX, PHARMA_TABLES, PHARMA_TABLE_GUIDE);
+  tableTool('apex_table', 'Read an Apex table', APEX_TABLE_PREFIX, APEX_TABLES, APEX_TABLE_GUIDE, { groupBy: 'business_unit,month', sort: '-sum_revenue' });
+  tableTool('pharma_table', 'Read a pharma table', PHARMA_TABLE_PREFIX, PHARMA_TABLES, PHARMA_TABLE_GUIDE, { groupBy: 'Team,month', sort: '-sum_SaleValue' });
   add('apex_chart', `${APEX_TABLE_PREFIX}{table}`, {
     name: 'apex_chart',
     title: 'Draw a chart of an Apex table',

@@ -106,7 +106,7 @@ function wantsLean(q) {
 const CONTROL_PARAMS = ['limit', 'group_by', 'metrics', 'sort', 'select', 'lean'];
 
 function createTableRoutes({ db, tables, related = () => [], named = () => [], listTool, listPath }) {
-  for (const spec of Object.values(tables)) spec.source = `[${db}].dbo.[${spec.table}]`;
+  const source = (spec) => `[${db}].dbo.[${spec.table}]`;
 
   function relatedColumn(spec, name) {
     return related(spec).find((r) => r.name === name) || null;
@@ -317,7 +317,7 @@ function createTableRoutes({ db, tables, related = () => [], named = () => [], l
         if (filters.error) return res.status(400).json({ success: false, error: filters.error });
         const sel = agg ? null : selectClause(spec, req.query.select);
         if (sel && sel.error) return res.status(400).json({ success: false, error: sel.error });
-        const from = `${spec.source} t ${joins([filters.join, agg && agg.join, sel && sel.join])} ${whereSql(filters.clauses)}`;
+        const from = `${source(spec)} t ${joins([filters.join, agg && agg.join, sel && sel.join])} ${whereSql(filters.clauses)}`;
 
         if (!agg) {
           const data = await query(`SELECT TOP (@limit) ${sel.sql} FROM ${from} ORDER BY ${orderBy(spec)}`, filters.params);
@@ -356,4 +356,4 @@ function createTableRoutes({ db, tables, related = () => [], named = () => [], l
   return { TABLES: tables, listTables, handler, tableFilters, aggregation, selectClause, related };
 }
 
-module.exports = { createTableRoutes, joins, wantsLean, PERIODS };
+module.exports = { createTableRoutes, joins, wantsLean };
