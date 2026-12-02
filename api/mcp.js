@@ -10,10 +10,12 @@ const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/ser
 const { ListToolsRequestSchema, CallToolRequestSchema } = require('@modelcontextprotocol/sdk/types.js');
 const { swaggerSpec } = require('./swagger');
 const { TABLES: APEX_TABLES } = require('./apex-table-routes');
+const { TABLES: PHARMA_TABLES } = require('./pharma-table-catalog');
 const { CHART_TYPES, buildChart, publishChart } = require('./apex-chart');
 const { name, version } = require('./package.json');
 
 const APEX_TABLE_PREFIX = '/api/apex/tables/';
+const PHARMA_TABLE_PREFIX = '/api/pharma/tables/';
 
 // Agents pick tables from this text, so it maps business topics to the table that holds them.
 const APEX_TABLE_GUIDE = [
@@ -41,6 +43,16 @@ const APEX_TABLE_GUIDE = [
   'Names and attributes: dim-organisation, dim-customer, dim-product-service, dim-account, dim-cost-center, dim-vendor, dim-risk-control, dim-employee.',
   'KPI definitions: meta-kpi-definition. Prediction models and runs: meta-model-registry. Monthly driver indices: meta-latent-drivers-monthly.',
   'Call apex_tables for each table\'s filters, group_by columns and numeric measures.',
+].join(' ');
+const PHARMA_TABLE_GUIDE = [
+  'Read or total any pharma table (sales, field force, doctors, calls, employees, stock). Without group_by or metrics it returns rows (capped by limit).',
+  'With group_by and/or metrics it returns totals over every matching row: use that for any sum, average, ranking, achievement or comparison instead of adding rows yourself.',
+  'Columns use the table\'s own names without spaces or symbols (T# Code is TCode, Accompnied By DSM is AccompniedByDSM). Filter on any text column by exact value; from/to (YYYY-MM-DD) filter the table\'s date; group_by also takes month, quarter, year.',
+  'Metrics: count, distinct:<column>, sum|avg|min|max:<numeric column>. All amounts are PKR. If the reply has truncated: true, narrow the filters or sort by what matters.',
+  'Where to look: invoice-level sales, returns, discounts by rep, product, distributor, pharmacy: invoice-wise-data. Achievement vs target by MIRO, product, month: field-force-sales (achievement = DerivedSaleValues / TargetValues).',
+  'Doctors and their territory: hcp-database. Doctor and chemist visits, missed calls, focus brands: call-data. Employees: hrms. Warehouse stock and expiry by lot: finished-goods. Distributor closing stock: secondary-stock.',
+  'Example: {"table":"field-force-sales","group_by":"Team","metrics":"sum:DerivedSaleValues,sum:TargetValues","from":"2026-01-01","to":"2026-06-30"}.',
+  'Call pharma_tables for each table\'s columns, filters and measures.',
 ].join(' ');
 const APEX_CHART_GUIDE = [
   'Draw a chart of any Apex Group table, for any measure, breakdown, date range and filter. Use it whenever the user asks to see a chart, graph, trend or visual.',
@@ -75,7 +87,8 @@ function inputSchema(parameters = []) {
 }
 
 // One tool per GET operation under /api. File downloads are skipped (report tools already
-// return a download_url), and the 48 per-table Apex endpoints collapse into apex_table.
+// return a download_url), and the per-table Apex and pharma endpoints collapse into apex_table
+// and pharma_table.
 function buildTools() {
   const tools = new Map();
   const add = (name, route, definition, run = runEndpoint) => {
@@ -84,7 +97,7 @@ function buildTools() {
   };
   for (const [route, ops] of Object.entries(swaggerSpec.paths)) {
     const op = ops.get;
-    if (!op || !route.startsWith('/api/') || route.includes('/download/') || route.startsWith(APEX_TABLE_PREFIX)) continue;
+    if (!op || !route.startsWith('/api/') || route.includes('/download/') || route.startsWith(APEX_TABLE_PREFIX) || route.startsWith(PHARMA_TABLE_PREFIX)) continue;
     add(op.operationId, route, {
       name: op.operationId,
       title: op.summary,
@@ -93,14 +106,14 @@ function buildTools() {
       annotations: { readOnlyHint: !route.includes('/reports/'), openWorldHint: false },
     });
   }
-  add('apex_table', `${APEX_TABLE_PREFIX}{table}`, {
-    name: 'apex_table',
-    title: 'Read an Apex table',
-    description: APEX_TABLE_GUIDE,
+  const tableTool = (name, title, prefix, tables, description) => add(name, `${prefix}{table}`, {
+    name,
+    title,
+    description,
     inputSchema: {
       type: 'object',
       properties: {
-        table: { type: 'string', enum: Object.keys(APEX_TABLES) },
+        table: { type: 'string', enum: Object.keys(tables) },
         limit: { type: 'integer', minimum: 1 },
         from: { type: 'string', format: 'date', description: 'Start date (YYYY-MM-DD), for tables with a date column' },
         to: { type: 'string', format: 'date', description: 'End date (YYYY-MM-DD), for tables with a date column' },
@@ -113,7 +126,9 @@ function buildTools() {
       additionalProperties: { type: ['string', 'integer', 'number'] },
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, runApexTable);
+  }, runTable);
+  tableTool('apex_table', 'Read an Apex table', APEX_TABLE_PREFIX, APEX_TABLES, APEX_TABLE_GUIDE);
+  tableTool('pharma_table', 'Read a pharma table', PHARMA_TABLE_PREFIX, PHARMA_TABLES, PHARMA_TABLE_GUIDE);
   add('apex_chart', `${APEX_TABLE_PREFIX}{table}`, {
     name: 'apex_chart',
     title: 'Draw a chart of an Apex table',
@@ -195,11 +210,11 @@ async function runEndpoint(tool, args, ctx) {
   return { isError: status >= 400, text: body };
 }
 
-// apex_table always asks the REST endpoint for the lean envelope (no count,
-// table, rows_in_database, group_by, metrics). The agent never reads those
-// fields, and leaving them out shrinks every tool reply the agent carries in
-// context on the next round. See TOKEN_COST_OPTIMIZATION.md item 2.
-async function runApexTable(tool, args, ctx) {
+// apex_table and pharma_table always ask the REST endpoint for the lean envelope
+// (no count, table, rows_in_database, group_by, metrics). The agent never reads
+// those fields, and leaving them out shrinks every tool reply the agent carries
+// in context on the next round. See TOKEN_COST_OPTIMIZATION.md item 2.
+async function runTable(tool, args, ctx) {
   const { status, body } = await loopback({ ...ctx, path: requestPath(tool.route, { ...args, lean: 1 }) });
   return { isError: status >= 400, text: body };
 }

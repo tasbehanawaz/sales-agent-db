@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- MCP `pharma_table` tool and `/api/pharma/tables/<table>` endpoints for the seven `pharma_agent_demo` tables, with
+  the same filters, `from`/`to`, totals (`group_by`, `metrics`, `sort`), `select` and capped `limit` as `apex_table`.
+  `pharma_tables` lists each table's columns. Apex and pharma now share one table engine (`api/table-routes.js`);
+  Apex replies are unchanged.
 - `pharma_agent_demo` database in the client's pharma schema (`init/mssql/07_pharma_schema.sql`): invoices, field force
   achievement vs target, doctors, calls, HRMS, warehouse finished goods and distributor stock. `init/pharma_seed.js`
   fills it with synthetic data for Jan 2025 to Nov 2026 (`stats` offline, `load --on <host>`). No API yet.

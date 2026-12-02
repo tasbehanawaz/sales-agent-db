@@ -13,6 +13,7 @@ const { intParam, strParam, dateParam, addFilter, whereSql } = require('./queryP
 const mfgRoutes = require('./mfg-routes');
 const apexRoutes = require('./apex-routes');
 const apexTableRoutes = require('./apex-table-routes');
+const pharmaTableRoutes = require('./pharma-table-routes');
 const apexReportRoutes = require('./apex-report-routes');
 const mfgReportRoutes = require('./mfg-report-routes');
 const salesReportRoutes = require('./sales-report-routes');
@@ -627,6 +628,13 @@ app.get('/api/apex/audit/exceptions', apexRoutes.getAuditExceptions);
 app.get('/api/apex/tables', apexTableRoutes.listTables);
 for (const tableKey of Object.keys(apexTableRoutes.TABLES)) {
   app.get('/api/apex/tables/' + tableKey, apexTableRoutes.handler(tableKey));
+}
+
+// ============= PHARMA ENDPOINTS =============
+
+app.get('/api/pharma/tables', pharmaTableRoutes.listTables);
+for (const tableKey of Object.keys(pharmaTableRoutes.TABLES)) {
+  app.get('/api/pharma/tables/' + tableKey, pharmaTableRoutes.handler(tableKey));
 }
 
 app.get('/api/apex/reports/generate', apexReportRoutes.generateReport);
