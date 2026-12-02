@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- `pharma_agent_demo` database in the client's pharma schema (`init/mssql/07_pharma_schema.sql`): invoices, field force
+  achievement vs target, doctors, calls, HRMS, warehouse finished goods and distributor stock. `init/pharma_seed.js`
+  fills it with synthetic data for Jan 2025 to Nov 2026 (`stats` offline, `load --on <host>`). No API yet.
 - MCP `run_many` tool: up to 10 tool calls in one request, run in parallel, results in call order. Cuts agent round trips.
 - MCP server at `POST /mcp`: every sales, manufacturing and Apex `GET` endpoint is a tool, generated from the
   OpenAPI spec, plus `apex_table` for the Apex tables. Uses the same `x-api-key`. See `api/README.md`.
