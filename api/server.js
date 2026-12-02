@@ -81,7 +81,9 @@ app.use('/api', cacheMiddleware);
 
 // MCP endpoint for agent platforms; same API key as /api. Stateless, so only POST is served.
 app.post('/mcp', validateApiKey, mcpHandler({ port: PORT, apiKey: API_KEY }));
-app.all('/mcp', (req, res) => {
+// Pharma tools only, for the pharma agent: a separate catalog, not visible on /mcp.
+app.post('/mcp/pharma', validateApiKey, mcpHandler({ port: PORT, apiKey: API_KEY, catalog: 'pharma' }));
+app.all(['/mcp', '/mcp/pharma'], (req, res) => {
   res.status(405).set('Allow', 'POST').json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed' }, id: null });
 });
 

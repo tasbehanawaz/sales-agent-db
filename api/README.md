@@ -71,6 +71,8 @@ Send the API key as `x-api-key`.
 - Without `group_by` or `metrics`, `apex_table` returns rows with `customer_name`, `vendor_name` and `offering_name`
   next to their ids, so answers can name them. `select` narrows the columns, names included
   (`select=customer_name,net_revenue`). The same names work as filters, for example `customer_name=Indus Power Limited`.
+- Pharma has its own MCP endpoint, `POST /mcp/pharma` (same API key and protocol), which lists only the pharma tools
+  below and a `run_many` over them. `/mcp` keeps the sales, manufacturing and Apex tools and has no pharma tools.
 - The pharma tables (`pharma_agent_demo`, the client's schema) are one tool, `pharma_table`, with the same `table`,
   filter, `from`/`to`, `group_by`, `metrics`, `sort`, `select` and `limit` arguments. `pharma_tables` lists them.
   Columns go by their database names without spaces or symbols: `T# Code` is `TCode`, `Accompnied By DSM` is

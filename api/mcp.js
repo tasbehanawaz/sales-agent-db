@@ -75,8 +75,13 @@ const PHARMA_CHART_GUIDE = [
 ].join(' ');
 // Sent to every MCP client when it connects.
 const INSTRUCTIONS = [
-  'All amounts in the sales, manufacturing, Apex and pharma data are Pakistani rupees (PKR); write them as PKR, never $ or USD.',
+  'All amounts in the sales, manufacturing and Apex data are Pakistani rupees (PKR); write them as PKR, never $ or USD.',
   'Refer to customers, vendors, offerings, doctors, pharmacies, sales reps, plants and lines by name. Rows carry the name next to the id: quote the name, not the id.',
+].join(' ');
+const PHARMA_INSTRUCTIONS = [
+  'Pharma sales, field force, doctors, calls, employees and stock. All amounts are Pakistani rupees (PKR); write them as PKR, never $ or USD.',
+  'Use the prepared analyses (pharma_scorecard, pharma_achievement, pharma_growth, pharma_call_activity, pharma_stock_expiry, pharma_stock_cover, pharma_workforce) first, pharma_table for anything else, pharma_chart for any chart.',
+  'Refer to reps, doctors, pharmacies, distributors and products by name, not by code.',
 ].join(' ');
 const LOOPBACK_TIMEOUT_MS = 120000;
 
@@ -163,7 +168,10 @@ function buildTools() {
   return tools;
 }
 
-const TOOLS = buildTools();
+const ALL_TOOLS = buildTools();
+const isPharma = (toolName) => toolName.startsWith('pharma_');
+const TOOLS = new Map([...ALL_TOOLS].filter(([n]) => !isPharma(n)));
+const PHARMA_TOOLS = new Map([...ALL_TOOLS].filter(([n]) => isPharma(n)));
 
 function requestPath(route, args) {
   const query = new URLSearchParams();
@@ -203,7 +211,7 @@ function loopback({ port, apiKey, req, signal, path }) {
 }
 
 async function callTool(name, rawArgs, ctx) {
-  const tool = TOOLS.get(name);
+  const tool = ctx.tools.get(name);
   if (!tool) return { isError: true, text: `Unknown tool: ${name}` };
   // Workflows send null for empty fields; drop them before coercion turns null into "" or 0.
   const args = Object.fromEntries(Object.entries(rawArgs || {}).filter(([, v]) => v != null));
@@ -248,46 +256,57 @@ async function inBatches(items, size, fn) {
   for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
   return out;
 }
-const RUN_MANY = {
-  name: 'run_many',
-  title: 'Run several tools at once',
-  description:
-    `Run up to ${RUN_MANY_MAX} tools from this server in one call, in parallel. Use it whenever an answer needs more than one tool. ` +
-    'Returns {"results":[{"tool","isError","result"}]} in the same order as calls; each result is that tool\'s normal reply. ' +
-    'Check isError on each result: one failed call does not fail the others, and the reply is an error only if every call failed. ' +
-    'Keep each call small (totals, limit) because all results come back together. ' +
-    'Example: {"calls":[{"tool":"apex_table","arguments":{"table":"serving-executive-scorecard-monthly","metrics":"sum:revenue","from":"2025-10-01","to":"2026-09-30"}},' +
-    '{"tool":"apex_customer_risk","arguments":{"limit":10}}]}',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      calls: {
-        type: 'array',
-        minItems: 1,
-        maxItems: RUN_MANY_MAX,
-        items: {
-          type: 'object',
-          properties: {
-            tool: { type: 'string', enum: [...TOOLS.keys()] },
-            arguments: { type: ['object', 'null'] },
+function runMany(tools, example) {
+  return {
+    name: 'run_many',
+    title: 'Run several tools at once',
+    description:
+      `Run up to ${RUN_MANY_MAX} tools from this server in one call, in parallel. Use it whenever an answer needs more than one tool. ` +
+      'Returns {"results":[{"tool","isError","result"}]} in the same order as calls; each result is that tool\'s normal reply. ' +
+      'Check isError on each result: one failed call does not fail the others, and the reply is an error only if every call failed. ' +
+      'Keep each call small (totals, limit) because all results come back together. ' +
+      `Example: ${example}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        calls: {
+          type: 'array',
+          minItems: 1,
+          maxItems: RUN_MANY_MAX,
+          items: {
+            type: 'object',
+            properties: {
+              tool: { type: 'string', enum: [...tools.keys()] },
+              arguments: { type: ['object', 'null'] },
+            },
+            required: ['tool'],
+            additionalProperties: false,
           },
-          required: ['tool'],
-          additionalProperties: false,
         },
       },
+      required: ['calls'],
+      additionalProperties: false,
     },
-    required: ['calls'],
-    additionalProperties: false,
-  },
-  annotations: { readOnlyHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  };
+}
+const RUN_MANY = runMany(TOOLS, '{"calls":[{"tool":"apex_table","arguments":{"table":"serving-executive-scorecard-monthly","metrics":"sum:revenue","from":"2025-10-01","to":"2026-09-30"}},' +
+  '{"tool":"apex_customer_risk","arguments":{"limit":10}}]}');
+const PHARMA_RUN_MANY = runMany(PHARMA_TOOLS, '{"calls":[{"tool":"pharma_scorecard","arguments":{"from":"2026-01-01","to":"2026-06-30"}},' +
+  '{"tool":"pharma_achievement","arguments":{"by":"miro","sort":"worst","limit":10,"from":"2026-01-01","to":"2026-06-30"}}]}');
+
+// Each MCP endpoint serves one catalog: its tools, its run_many and what clients are told on connect.
+const CATALOGS = {
+  main: { tools: TOOLS, runMany: RUN_MANY, validateRunMany: ajv.compile(RUN_MANY.inputSchema), instructions: INSTRUCTIONS },
+  pharma: { tools: PHARMA_TOOLS, runMany: PHARMA_RUN_MANY, validateRunMany: ajv.compile(PHARMA_RUN_MANY.inputSchema), instructions: PHARMA_INSTRUCTIONS },
 };
-const validateRunMany = ajv.compile(RUN_MANY.inputSchema);
 
 function createServer(ctx) {
-  const server = new Server({ name, version }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  const { tools, runMany: RUN_MANY, validateRunMany, instructions } = ctx.catalog;
+  const server = new Server({ name, version }, { capabilities: { tools: {} }, instructions });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [...[...TOOLS.values()].map((t) => t.definition), RUN_MANY],
+    tools: [...[...tools.values()].map((t) => t.definition), RUN_MANY],
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
@@ -299,7 +318,7 @@ function createServer(ctx) {
       }
       const results = await inBatches(args.calls, RUN_MANY_PARALLEL, async (c) => {
         // A timeout or dropped connection fails only its own call, never the whole batch.
-        const { isError, text } = await callTool(c.tool, c.arguments, ctx).catch((err) => ({ isError: true, text: err.message }));
+        const { isError, text } = await callTool(c.tool, c.arguments, { ...ctx, tools }).catch((err) => ({ isError: true, text: err.message }));
         let result;
         try {
           result = JSON.parse(text);
@@ -310,7 +329,7 @@ function createServer(ctx) {
       });
       return { isError: results.every((r) => r.isError), content: [{ type: 'text', text: JSON.stringify({ results }) }] };
     }
-    const { isError, text } = await callTool(name, args, ctx);
+    const { isError, text } = await callTool(name, args, { ...ctx, tools });
     return { isError, content: [{ type: 'text', text }] };
   });
 
@@ -329,10 +348,11 @@ function acceptJsonAndStream(req) {
 }
 
 // Stateless: a fresh server and transport per request, so any instance can answer any call.
-function mcpHandler({ port, apiKey }) {
+// catalog: 'main' for /mcp (sales, manufacturing, Apex), 'pharma' for /mcp/pharma.
+function mcpHandler({ port, apiKey, catalog = 'main' }) {
   return async (req, res) => {
     const aborter = new AbortController();
-    const server = createServer({ port, apiKey, req, signal: aborter.signal });
+    const server = createServer({ port, apiKey, req, signal: aborter.signal, catalog: CATALOGS[catalog] });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       aborter.abort();
@@ -352,4 +372,4 @@ function mcpHandler({ port, apiKey }) {
   };
 }
 
-module.exports = { mcpHandler, TOOLS, RUN_MANY, requestPath };
+module.exports = { mcpHandler, TOOLS, RUN_MANY, PHARMA_TOOLS, PHARMA_RUN_MANY, requestPath };

@@ -1487,7 +1487,7 @@ spec.paths['/mcp'] = {
     tags: ['MCP'],
     summary: 'MCP server (Streamable HTTP, stateless, JSON responses)',
     description:
-      'JSON-RPC 2.0. Every `GET /api` endpoint is a tool named by its operationId, plus `apex_table`/`apex_chart` and `pharma_table`/`pharma_chart` for the Apex and pharma tables, and `run_many` to run up to 10 tools in parallel in one call. ' +
+      'JSON-RPC 2.0. Every `GET /api` endpoint is a tool named by its operationId, plus `apex_table` for the Apex tables and `run_many` to run up to 10 tools in parallel in one call. ' +
       'A tool result carries the endpoint\'s JSON in `result.content[0].text`. ' +
       'Any Accept header works; responses are always JSON. Only POST is served; GET and DELETE return 405.',
     requestBody: {
@@ -1523,6 +1523,18 @@ spec.paths['/mcp'] = {
       200: { description: 'JSON-RPC response', content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
       401: { $ref: '#/components/responses/Unauthorized' },
     },
+  },
+};
+
+// The pharma MCP endpoint takes the same JSON-RPC requests as /mcp, with its own tool catalog.
+spec.paths['/mcp/pharma'] = {
+  post: {
+    ...spec.paths['/mcp'].post,
+    summary: 'Pharma MCP server: the pharma tools only',
+    description:
+      'Same protocol as /mcp. Lists only the pharma tools: pharma_scorecard, pharma_achievement, pharma_growth, pharma_call_activity, ' +
+      'pharma_stock_expiry, pharma_stock_cover, pharma_workforce, pharma_table, pharma_tables, pharma_chart, pharma_reports_generate, ' +
+      'pharma_reports_generate_query, and run_many over them. Pharma tools are not on /mcp.',
   },
 };
 
