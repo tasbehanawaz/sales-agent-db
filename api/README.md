@@ -78,6 +78,16 @@ Send the API key as `x-api-key`.
   Rows are capped at 500. The database name can be changed with `DB_NAME_PHARMA`.
   For example, achievement by team for a half year:
   `{"table":"field-force-sales","group_by":"Team","metrics":"sum:DerivedSaleValues,sum:TargetValues","from":"2026-01-01","to":"2026-06-30"}`.
+- Pharma also has prepared analyses, each its own tool: `pharma_scorecard` (headline KPIs), `pharma_achievement`
+  (achievement vs target by team, region, DSM, MIRO, brand or product), `pharma_growth` (net sales vs last year or the
+  prior period), `pharma_call_activity` (call completion, doctor coverage and visit compliance), `pharma_stock_expiry`,
+  `pharma_stock_cover` (distributor months of cover) and `pharma_workforce`. They take `from`/`to` (default the latest
+  12 months of data) and `team`, `zone`, `region`, and return at most 100 rows.
+- `pharma_chart` draws any pharma table's totals, with `apex_chart`'s chart types and arguments.
+- `pharma_reports_generate` and `pharma_reports_generate_query` build PPTX, PDF or CSV reports from those analyses
+  (executive-summary, sales-performance, field-force, supply-chain, workforce, full-report), and `report_type=table-export`
+  streams a whole pharma table to CSV. In Vertx, PPTX and PDF go through the Presentation Generator instead, fed with the
+  analyses' figures, as for Apex.
 - Every amount is in Pakistani rupees (PKR); Apex columns ending `_pkr_m` are PKR millions. The MCP server tells
   clients so in its `instructions`. Data is localised by `init/localize_pkr.js` (see the header of that script).
 - `apex_chart` draws those totals as an image: `bar`, `horizontal_bar`, `stacked_bar`, `line`, `area`, `combo`, `pie`, `donut`, `heatmap`, `scatter`, `bubble`, `radar`, `histogram` or `waterfall`. It takes `apex_table`'s arguments plus `chart_type` and `title`;

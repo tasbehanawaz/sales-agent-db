@@ -13,14 +13,12 @@
  */
 
 require('dotenv').config();
-const { query, getPool } = require('./db');
+const { query } = require('./db');
 const { strParam, dateParam, monthId, dateId, quarterId } = require('./queryParams');
 const { TABLES, APEX_DB, tableFilters } = require('./apex-table-routes');
-const { FORMATS, reportsDir, writeReport, downloadUrl } = require('./reports/writeReport');
-const { csvLine } = require('./reports/csvReportGenerator');
+const { FORMATS, writeReport, downloadUrl } = require('./reports/writeReport');
+const { exportCsv } = require('./reports/exportCsv');
 const { n, money, count, dec, frac, pct, share, monthLabel, limit } = require('./reports/format');
-const fs = require('fs');
-const path = require('path');
 
 const BRAND = 'Apex Group';
 
@@ -1493,46 +1491,13 @@ async function exportTable(tableKey, reqQuery) {
   const spec = TABLES[tableKey];
   const filters = tableFilters(spec, reqQuery, {});
   if (filters.error) return { error: filters.error };
-
-  const filename = `apex-table-${tableKey}_${Date.now()}.csv`;
-  const filepath = path.join(reportsDir, filename);
-  const out = fs.createWriteStream(filepath);
-
-  const pool = await getPool();
-  const request = pool.request();
-  request.stream = true;
-  for (const [k, v] of Object.entries(filters.params)) request.input(k, v);
-
-  let rows = 0;
-  try {
-    await new Promise((resolve, reject) => {
-      out.on('error', reject);
-      out.write('﻿');
-      let columns = null;
-      request.on('recordset', (cols) => {
-        columns = Object.keys(cols);
-        out.write(csvLine(columns));
-      });
-      request.on('row', (row) => {
-        rows += 1;
-        if (!out.write(csvLine(columns.map((c) => row[c])))) {
-          request.pause();
-          out.once('drain', () => request.resume());
-        }
-      });
-      request.on('error', reject);
-      request.on('done', resolve);
-      request.query(`SELECT t.* FROM [${APEX_DB}].dbo.[${spec.table}] t ${filters.join} ${filters.clauses.length ? 'WHERE ' + filters.clauses.join(' AND ') : ''}
-        ORDER BY t.[${spec.orderBy}] ${spec.orderDir}`);
-    });
-    await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
-  } catch (err) {
-    // Never leave a partial CSV behind a download link.
-    out.destroy();
-    await fs.promises.unlink(filepath).catch(() => {});
-    throw err;
-  }
-  return { filename, rows, table: spec.table };
+  const out = await exportCsv({
+    filename: `apex-table-${tableKey}_${Date.now()}.csv`,
+    sql: `SELECT t.* FROM [${APEX_DB}].dbo.[${spec.table}] t ${filters.join} ${filters.clauses.length ? 'WHERE ' + filters.clauses.join(' AND ') : ''}
+        ORDER BY t.[${spec.orderBy}] ${spec.orderDir}`,
+    params: filters.params,
+  });
+  return { ...out, table: spec.table };
 }
 
 // ---- handlers ----

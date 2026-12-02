@@ -68,7 +68,8 @@ const spec = {
     { name: 'Manufacturing - KPIs', description: 'OEE, downtime analysis, quality trends' },
     { name: 'Manufacturing - Reports', description: 'PPTX/PDF report generation and downloads' },
     { name: 'Apex Group', description: 'Apex Group scorecards, predictions, and one list endpoint per database table' },
-    { name: 'Pharma', description: 'Pharma invoices, field force achievement, doctors, calls, employees and stock: one list endpoint per table' },
+    { name: 'Pharma', description: 'Pharma invoices, field force achievement, doctors, calls, employees and stock: prepared analyses and one list endpoint per table' },
+    { name: 'Pharma - Reports', description: 'Pharma PPTX, PDF and CSV reports and full-table CSV exports' },
     { name: 'MCP', description: 'The endpoints above as Model Context Protocol tools' },
   ],
   components: {
@@ -1296,6 +1297,78 @@ tablePaths({
   }),
 });
 
+const pharmaAnalyses = require('./pharma-analyses');
+
+// Prepared pharma analyses. Period defaults to the latest 12 months of data; team, zone and region narrow it.
+const pharmaPeriod = [
+  { in: 'query', name: 'from', schema: { type: 'string', format: 'date' }, description: 'Start date (YYYY-MM-DD); default the latest 12 months' },
+  { in: 'query', name: 'to', schema: { type: 'string', format: 'date' }, description: 'End date (YYYY-MM-DD)' },
+  { in: 'query', name: 'team', schema: { type: 'string' }, description: 'e.g. Cardiometabolic' },
+  { in: 'query', name: 'zone', schema: { type: 'string', enum: ['North', 'Central', 'South'] } },
+  { in: 'query', name: 'region', schema: { type: 'string' }, description: 'e.g. Lahore' },
+];
+const pharmaBy = (levels, fallback) => ({ in: 'query', name: 'by', schema: { type: 'string', enum: Object.keys(levels), default: fallback } });
+const pharmaSort = (values, fallback) => ({ in: 'query', name: 'sort', schema: { type: 'string', enum: values, default: fallback } });
+const pharmaLimit = (fallback) => ({ in: 'query', name: 'limit', schema: { type: 'integer', default: fallback, maximum: 100 } });
+
+const PHARMA_ANALYSES = {
+  '/api/pharma/scorecard': {
+    summary: 'Pharma scorecard: headline KPIs for a period',
+    description: 'Net sales, target, achievement %, growth vs last year %, return and discount %, active pharmacies, calls, call completion % and doctor coverage %, for the whole company or one team, zone or region.',
+    parameters: pharmaPeriod,
+  },
+  '/api/pharma/achievement': {
+    summary: 'Pharma achievement vs target by team, region, DSM, MIRO, brand or product',
+    description: 'Sales, target, achievement % and gap per group, worst achievement first by default. Example: by=miro&sort=worst&limit=10.',
+    parameters: [...pharmaPeriod, pharmaBy(pharmaAnalyses.ACHIEVEMENT_LEVELS, 'team'), pharmaSort(['worst', 'best', 'sales', 'gap'], 'worst'), pharmaLimit(20)],
+  },
+  '/api/pharma/growth': {
+    summary: 'Pharma sales growth vs last year (or the prior period) by team, region, brand, product, distributor or pharmacy',
+    description: 'Net sales this period and in the comparison period, with growth %. Products with no earlier sales have growth null and sort last. Example: by=brand&sort=worst&compare=year.',
+    parameters: [...pharmaPeriod, pharmaBy(pharmaAnalyses.SALES_LEVELS, 'brand'),
+      { in: 'query', name: 'compare', schema: { type: 'string', enum: ['year', 'prior'], default: 'year' }, description: 'year: same period last year; prior: the equal-length period just before' },
+      pharmaSort(['worst', 'best', 'sales'], 'sales'), pharmaLimit(20)],
+  },
+  '/api/pharma/call-activity': {
+    summary: 'Pharma call activity by team, region, rep, designation, doctor grade or specialty',
+    description: 'Planned calls, completion %, doctor and chemist calls, average minutes, and against the doctor list: coverage % (doctors seen) and visit compliance % (doctor calls against each doctor\'s monthly visit frequency). Example: by=rep&sort=worst&limit=10.',
+    parameters: [...pharmaPeriod, pharmaBy(pharmaAnalyses.CALL_LEVELS, 'team'), pharmaSort(['worst', 'best', 'calls'], 'worst'), pharmaLimit(20)],
+  },
+  '/api/pharma/stock-expiry': {
+    summary: 'Pharma warehouse stock expiring soon',
+    description: 'Lots in the finished goods warehouses expiring within days (default 180), soonest first, with quantity and value at trade price, plus totals.',
+    parameters: [
+      { in: 'query', name: 'days', schema: { type: 'integer', default: 180, maximum: 1095 } },
+      { in: 'query', name: 'division', schema: { type: 'string', enum: ['Pharma', 'Consumer'] } },
+      pharmaLimit(30),
+    ],
+  },
+  '/api/pharma/stock-cover': {
+    summary: 'Pharma distributor stock cover: months of stock against sales',
+    description: 'Closing stock at the period end against average monthly net sales over the three months before, by distributor, product, team or region; status overstock (over 2 months), short (under 0.5) or normal.',
+    parameters: [...pharmaPeriod, pharmaBy(pharmaAnalyses.COVER_LEVELS, 'distributor'), pharmaSort(['highest', 'lowest', 'value'], 'highest'), pharmaLimit(20)],
+  },
+  '/api/pharma/workforce': {
+    summary: 'Pharma workforce: headcount, resignations and tenure',
+    description: 'Active and resigned employees, attrition % and average tenure by designation, department, division, unit, location or grade. team narrows to that unit.',
+    parameters: [{ in: 'query', name: 'team', schema: { type: 'string' } }, pharmaBy(pharmaAnalyses.WORKFORCE_LEVELS, 'designation')],
+  },
+};
+for (const [route, op] of Object.entries(PHARMA_ANALYSES)) {
+  spec.paths[route] = {
+    get: {
+      tags: ['Pharma'],
+      ...op,
+      responses: {
+        200: { description: op.summary, content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
+        400: { $ref: '#/components/responses/BadRequest' },
+        401: { $ref: '#/components/responses/Unauthorized' },
+        500: { $ref: '#/components/responses/ServerError' },
+      },
+    },
+  };
+}
+
 const { REPORT_TYPES: apexReportTypes } = require('./apex-report-routes');
 
 const apexReportFilters = [
@@ -1356,12 +1429,65 @@ spec.paths['/api/apex/reports/generate-query'] = {
   },
 };
 
+const { REPORT_TYPES: pharmaReportTypes } = require('./pharma-report-routes');
+const { TABLES: pharmaTables } = require('./pharma-table-catalog');
+
+const pharmaReportFilters = [
+  { in: 'query', name: 'format', schema: { type: 'string', enum: ['pptx', 'pdf', 'csv'], default: 'pptx' } },
+  ...pharmaPeriod,
+];
+
+spec.paths['/api/pharma/reports/generate'] = {
+  get: {
+    tags: ['Pharma - Reports'],
+    summary: 'Generate a pharma report (PPTX, PDF or CSV), or export a full pharma table to CSV',
+    description: 'Report types: executive-summary, sales-performance, field-force, supply-chain, workforce, full-report. ' +
+      'report_type=table-export with table=<key> streams every matching row of one table to CSV and accepts that table\'s filters.',
+    parameters: [
+      { in: 'query', name: 'report_type', required: true, schema: { type: 'string', enum: [...Object.keys(pharmaReportTypes), 'table-export'] } },
+      { in: 'query', name: 'table', schema: { type: 'string', enum: Object.keys(pharmaTables) }, description: 'Table key for table-export' },
+      ...pharmaReportFilters,
+    ],
+    responses: apexReportResponses,
+  },
+};
+
+const pharmaQueryBody = {
+  type: 'object',
+  required: ['query'],
+  properties: {
+    query: { type: 'string', description: 'Natural language request, e.g. "report on territory achievement and call coverage"' },
+    format: { type: 'string', enum: ['pptx', 'pdf', 'csv'], default: 'pptx' },
+    from: { type: 'string', format: 'date' },
+    to: { type: 'string', format: 'date' },
+    team: { type: 'string' },
+    zone: { type: 'string' },
+    region: { type: 'string' },
+  },
+};
+
+spec.paths['/api/pharma/reports/generate-query'] = {
+  get: {
+    tags: ['Pharma - Reports'],
+    summary: 'Generate a pharma report from a natural language query',
+    description: 'Matches topics (sales, achievement, growth, pharmacies, distributors, calls, doctors, stock, expiry, workforce) to report sections. "full"/"everything" builds the full report.',
+    parameters: [{ in: 'query', name: 'query', required: true, schema: { type: 'string' } }, ...pharmaReportFilters],
+    responses: apexReportResponses,
+  },
+  post: {
+    tags: ['Pharma - Reports'],
+    summary: 'Generate a pharma report from a natural language query (POST)',
+    requestBody: { required: true, content: { 'application/json': { schema: pharmaQueryBody } } },
+    responses: apexReportResponses,
+  },
+};
+
 spec.paths['/mcp'] = {
   post: {
     tags: ['MCP'],
     summary: 'MCP server (Streamable HTTP, stateless, JSON responses)',
     description:
-      'JSON-RPC 2.0. Every `GET /api` endpoint is a tool named by its operationId, plus `apex_table` and `pharma_table` for the Apex and pharma tables, and `run_many` to run up to 10 tools in parallel in one call. ' +
+      'JSON-RPC 2.0. Every `GET /api` endpoint is a tool named by its operationId, plus `apex_table`/`apex_chart` and `pharma_table`/`pharma_chart` for the Apex and pharma tables, and `run_many` to run up to 10 tools in parallel in one call. ' +
       'A tool result carries the endpoint\'s JSON in `result.content[0].text`. ' +
       'Any Accept header works; responses are always JSON. Only POST is served; GET and DELETE return 405.',
     requestBody: {

@@ -353,7 +353,7 @@ function createTableRoutes({ db, tables, related = () => [], named = () => [], l
     };
   }
 
-  return { TABLES: tables, listTables, handler, tableFilters, aggregation, selectClause, related };
+  return { TABLES: tables, listTables, handler, tableFilters, aggregation, selectClause, related, orderBy };
 }
 
 module.exports = { createTableRoutes, joins, wantsLean };
