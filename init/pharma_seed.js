@@ -854,11 +854,11 @@ function stats() {
 }
 
 if (require.main === module) {
-  require('dotenv').config({ path: path.join(__dirname, '../api/.env') });
+  require('../api/node_modules/dotenv').config({ path: path.join(__dirname, '../api/.env') });
   const args = process.argv.slice(2);
   const on = args[args.indexOf('--on') + 1];
   if (args[0] === 'stats') stats();
-  else if (args[0] === 'load' && args.includes('--on') && on === process.env.DB_HOST) {
+  else if (args[0] === 'load' && on && on === process.env.DB_HOST) {
     load().catch((err) => {
       console.error(err);
       process.exit(1);

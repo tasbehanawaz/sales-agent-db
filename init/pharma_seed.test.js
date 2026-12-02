@@ -22,7 +22,7 @@ test('every table fills exactly the columns of the client schema', () => {
   assert.deepEqual(Object.keys(rows).sort(), Object.keys(schema).sort());
   for (const [name, list] of Object.entries(rows)) {
     assert.ok(list.length > 0, `${name} has rows`);
-    assert.deepEqual(Object.keys(list[0]).sort(), [...schema[name]].sort(), name);
+    assert.deepEqual(Object.keys(list[0]), schema[name], `${name} columns, in schema order`);
   }
 });
 
@@ -32,6 +32,8 @@ test('codes join across tables', () => {
     for (const role of ['DBU', 'GM', 'BUM', 'PMM', 'RBM', 'FTM', 'SM', 'DSM', 'MIRO']) assert.ok(employees.has(r[`${role}EmpCode`]), `${role} ${r[`${role}EmpCode`]}`);
   }
   for (const c of rows.CallData) assert.ok(employees.has(c['Emp# ID']));
+  for (const h of rows.HCPDatabase) assert.ok(employees.has(String(h['Emp# ID'])));
+  for (const f of rows.FieldForceSales) for (const role of ['SM', 'DSM', 'MIRO']) assert.ok(employees.has(f[`${role}EmpCode`]));
 
   const doctors = new Set(rows.HCPDatabase.map((h) => h['Doctor ID']));
   assert.ok(rows.CallData.every((c) => c['Meeting Type'] === 'Chemist Call' || doctors.has(c['Doctor ID'])));
