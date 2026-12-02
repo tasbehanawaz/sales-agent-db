@@ -316,7 +316,8 @@ function buildMaster() {
     const pool = CITY_AREAS[t.city] || COMMON_AREAS;
     if (!usedAreas.has(t.city)) usedAreas.set(t.city, new Set());
     const used = usedAreas.get(t.city);
-    const n = Math.min(3 + 2 * t.weight + r.int(-1, 1), pool.length - used.size);
+    const share = Math.floor(pool.length / towns.filter((x) => x.city === t.city).length);
+    const n = Math.min(3 + 2 * t.weight + r.int(-1, 1), share);
     const areas = r.sample(pool.filter((a) => !used.has(a)), n);
     for (const [j, area] of areas.entries()) {
       used.add(area);
@@ -661,7 +662,10 @@ function* invoiceRows(m, totals) {
   }
 }
 
-/** Achievement vs target, one row per MIRO territory, product, pharmacy type and month. */
+/**
+ * Achievement vs target, one row per MIRO territory, product, pharmacy type and month in which that
+ * territory sold or took back the product. The target is set on the territory's typical selling month.
+ */
 function* fieldForceRows(m, totals) {
   const r = rngFor('fieldforce');
   const posByCode = new Map(m.positions.map((p) => [p.code, p]));
@@ -680,14 +684,15 @@ function* fieldForceRows(m, totals) {
     const p = productById.get(productId);
     const months = MONTHS.map((mo) => totals.ff.get(`${posCode}|${productId}|${type}|${monthKey(mo)}`));
     const live = MONTHS.length - p.launch;
-    const baseline = months.reduce((s, a) => s + (a ? a.units - a.retUnits : 0), 0) / live;
+    const selling = months.filter((a) => a && a.units > 0);
+    const baseline = selling.reduce((s, a) => s + a.units - a.retUnits, 0) / Math.max(1, selling.length);
     for (const [mi, month] of MONTHS.entries()) {
-      if (mi < p.launch) continue;
-      const a = months[mi] || { units: 0, value: 0, retUnits: 0, retValue: 0 };
+      const a = months[mi];
+      if (!a) continue;
       const mid = month + 14 * DAY;
       const c = m.chain(pos, mid);
       const shape = (1 + p.trend * 0.5) ** (mi - p.launch - live / 2);
-      const targetUnits = Math.max(1, Math.round(baseline * shape * push.get(productId) * r.float(0.9, 1.15) / performance.get(posCode)));
+      const targetUnits = Math.max(1, Math.round(Math.max(1, baseline) * shape * push.get(productId) * r.float(0.9, 1.15) / performance.get(posCode)));
       yield {
         ZoneName: pos.zone, RegionName: pos.region, BasetownName: pos.town.town,
         SMEmpCode: String(c.SM.emp.id), SMName: c.SM.emp.name, SMTCode: c.SM.pos.code,
@@ -771,15 +776,14 @@ function* finishedGoodsRows(m) {
   }
 }
 
-const ACCOMPANY = ['SM', 'FTM', 'RBM', 'PM', 'BUM', 'GM', 'DBU'];
-// Every Accompnied By column is filled: the companion's name on a joint call, otherwise this.
-const SOLO = 'Not Accompanied';
+// Accompnied By <role> holds the person in that role over the call's territory on the call date.
+const ACCOMPANY = { MIRO: 'MIRO', DSM: 'DSM', SM: 'SM', FTM: 'FTM', RBM: 'RBM', PM: 'PMM', BUM: 'BUM', GM: 'GM', DBU: 'DBU' };
 
 /**
  * Calls. Each MIRO sees every doctor in the territory as often as the doctor's frequency asks,
  * plus unplanned calls and chemist calls, with their own habits: when they start, how often they
- * miss, how many evening clinics. DSMs and SMs make their own calls with the territory MIRO along.
- * Every column is filled. A doctor call names the pharmacy in the doctor's brick where the rep
+ * miss, how many evening clinics. DSMs and SMs make their own calls in their territories.
+ * Every column is filled, each Accompnied By column with the territory's line at that level. A doctor call names the pharmacy in the doctor's brick where the rep
  * checks the doctor's prescriptions; a chemist call names a doctor whose prescriptions that
  * pharmacy fills. A call that did not happen keeps its planned times, with duration 00:00:00.
  */
@@ -799,12 +803,10 @@ function* callRows(m) {
   const habits = new Map(m.miros.map((pos) => [pos.code, {
     happen: r.float(0.74, 0.96), unplanned: r.float(0.03, 0.22), evening: r.float(0.35, 0.8),
     morning: r.int(8 * 60 + 40, 10 * 60 + 20), afternoon: r.int(16 * 60, 18 * 60 + 20), chemists: r.float(0.3, 1.1),
-    joint: r.float(0.1, 0.55), seniors: r.float(0.3, 2),
   }]));
-  const managerHabits = new Map([...Object.values(m.dsmPos), ...Object.values(m.smPos)].map((pos) => [pos.code, { days: pos.role === 'DSM' ? r.float(0.4, 0.9) : r.float(0.15, 0.45), withMiro: r.float(0.5, 0.95) }]));
+  const managerHabits = new Map([...Object.values(m.dsmPos), ...Object.values(m.smPos)].map((pos) => [pos.code, { days: pos.role === 'DSM' ? r.float(0.4, 0.9) : r.float(0.15, 0.45) }]));
   const brandsOn = (team, at) => [...new Set(m.products.filter((p) => p.team === team && MONTHS[p.launch] <= at).map((p) => p.brand))];
   let callId = 5000001;
-  const blank = Object.fromEntries(['MIRO', 'DSM', 'SM', 'FTM', 'RBM', 'PM', 'BUM', 'GM', 'DBU', 'CCO', 'COO'].map((k) => [`Accompnied By ${k}`, SOLO]));
 
   for (const month of MONTHS) {
     const days = workingDays(month);
@@ -848,23 +850,9 @@ function* callRows(m) {
       const seconds = r.int(0, 59);
       nextSlot.set(slotKey, start + minutes + r.int(8, 45));
 
-      const accompany = { ...blank };
-      if (happened) {
-        if (role === 'MIRO') {
-          if (r.chance(h.joint)) accompany['Accompnied By DSM'] = c.DSM.emp.name;
-          for (const [i, who] of ACCOMPANY.entries()) {
-            if (!r.chance(h.seniors * 0.12 / (i + 1) ** 1.3)) continue;
-            accompany[`Accompnied By ${who}`] = c[who === 'PM' ? 'PMM' : who].emp.name;
-          }
-          if (r.chance(0.004)) accompany['Accompnied By CCO'] = m.cco.name;
-          if (r.chance(0.004)) accompany['Accompnied By COO'] = m.coo.name;
-        } else {
-          const mh = managerHabits.get(actorPos.code);
-          if (r.chance(mh.withMiro)) accompany['Accompnied By MIRO'] = c.MIRO.emp.name;
-          if (role === 'SM' && r.chance(0.5)) accompany['Accompnied By DSM'] = c.DSM.emp.name;
-          if (r.chance(0.08)) accompany['Accompnied By FTM'] = c.FTM.emp.name;
-        }
-      }
+      const accompany = Object.fromEntries(Object.entries(ACCOMPANY).map(([col, key]) => [`Accompnied By ${col}`, c[key].emp.name]));
+      accompany['Accompnied By CCO'] = m.cco.name;
+      accompany['Accompnied By COO'] = m.coo.name;
       const brick = target.brick;
       const brands = r.sample(brandsOn(territory.team, day), r.weighted([[1, 2], [2, 5], [3, 3]]));
       yield {
